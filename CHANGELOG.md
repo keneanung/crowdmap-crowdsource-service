@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.5.0](https://github.com/keneanung/crowdmap-crowdsource-service/compare/v1.4.1...v1.5.0) (2026-12-23)
+
+
+### Features
+
+* cache changelogs that finish after the response deadline ([#377](https://github.com/keneanung/crowdmap-crowdsource-service/issues/377)) ([fd14683](https://github.com/keneanung/crowdmap-crowdsource-service/commit/fd146839272731e40a295da9f0851390ece99341))
+* support compatible changelog APIs and editorial input ([#354](https://github.com/keneanung/crowdmap-crowdsource-service/issues/354)) ([8a7424a](https://github.com/keneanung/crowdmap-crowdsource-service/commit/8a7424a178c396b1deb2cdf73ecf102c743ca12f))
+
+
+### Bug Fixes
+
+* keep map review responsive when selecting reports ([#376](https://github.com/keneanung/crowdmap-crowdsource-service/issues/376)) ([d2c3d48](https://github.com/keneanung/crowdmap-crowdsource-service/commit/d2c3d48e3358c55ddb26f4a8fc2dd277d9188a87))
+* send large map selections in request bodies ([#378](https://github.com/keneanung/crowdmap-crowdsource-service/issues/378)) ([cc1645f](https://github.com/keneanung/crowdmap-crowdsource-service/commit/cc1645fc8df67f28e2d7a056b5c3428caf8da85c))
+
 ## [1.4.1](https://github.com/keneanung/crowdmap-crowdsource-service/compare/v1.4.0...v1.4.1) (2026-10-19)
 
 
