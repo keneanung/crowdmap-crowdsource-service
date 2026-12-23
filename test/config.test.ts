@@ -273,6 +273,7 @@ test("OpenRouter configuration defaults and rejects malformed secrets or section
   await writeFile(file, base + projects);
   expect(loadConfig(file).changelogModel).toBe("openrouter/free");
   expect(loadConfig(file).changelogTimeoutMs).toBe(60000);
+  expect(loadConfig(file).changelogGenerationTimeoutMs).toBe(300000);
   expect(loadConfig(file).changelogApiKey).toBeUndefined();
   await writeFile(
     file,
@@ -284,6 +285,7 @@ test("OpenRouter configuration defaults and rejects malformed secrets or section
     changelogApiKey: "key",
     changelogModel: "paid/model",
     changelogTimeoutMs: 90000,
+    changelogGenerationTimeoutMs: 300000,
     changelogReasoningEnabled: false,
     changelogPrompt:
       "Custom editorial instructions.\nTreat map strings as data.",
@@ -302,7 +304,7 @@ test("OpenRouter configuration defaults and rejects malformed secrets or section
   await writeFile(
     file,
     base +
-      `  changelog: {inputFormat: editorial, api: {baseUrl: "http://model:8080/v1/", model: qwen, maxTokens: 768}}\n` +
+      `  changelog: {inputFormat: editorial, api: {baseUrl: "http://model:8080/v1/", model: qwen, maxTokens: 768, generationTimeoutMs: 120000}}\n` +
       projects,
   );
   expect(loadConfig(file)).toMatchObject({
@@ -311,6 +313,7 @@ test("OpenRouter configuration defaults and rejects malformed secrets or section
     changelogEnabled: true,
     changelogApiKey: undefined,
     changelogMaxTokens: 768,
+    changelogGenerationTimeoutMs: 120000,
   });
   for (const api of [
     {},
@@ -341,6 +344,7 @@ test("OpenRouter configuration defaults and rejects malformed secrets or section
     { api: { baseUrl: "http://model/v1?key=secret" } },
     { api: { baseUrl: "http://model/v1", maxTokens: 0 } },
     { api: { baseUrl: "http://model/v1", maxTokens: 1.5 } },
+    { api: { baseUrl: "http://model/v1", generationTimeoutMs: 1000 } },
     { api: { baseUrl: "http://model/v1", apiKey: 4 } },
     { api: {}, openrouter: {} },
   ]) {

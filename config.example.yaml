@@ -16,7 +16,8 @@ platform:
   #   openrouter:
   #     apiKey: replace-with-a-secret-openrouter-key
   #     model: openrouter/free # Override with a compatible paid model if desired.
-  #     timeoutMs: 60000 # Total provider request deadline, in milliseconds.
+  #     timeoutMs: 60000 # Time to wait for AI notes before returning fallback.
+  #     generationTimeoutMs: 300000 # Total provider deadline, in milliseconds.
   #     reasoningEnabled: false # Optional; omit to use the model default.
   # Alternative to openrouter (do not configure both):
   # changelog:
@@ -25,6 +26,7 @@ platform:
   #     baseUrl: http://changelog-model:8080/v1
   #     model: qwen4q3
   #     timeoutMs: 90000
+  #     generationTimeoutMs: 300000
   #     maxTokens: 768
   #     apiKey: optional-secret # Omit for a keyless local server.
   mongo:

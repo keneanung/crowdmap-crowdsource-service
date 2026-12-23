@@ -16,7 +16,7 @@ export class MapOutputCache {
 
   public async get(
     key: string,
-    generate: () => Promise<Buffer>,
+    generate: (publishInterim?: (data: Buffer) => void) => Promise<Buffer>,
     isCurrent: () => boolean,
     maxAge: (data: Buffer) => number = () => Infinity,
   ): Promise<Buffer> {
@@ -39,8 +39,12 @@ export class MapOutputCache {
       return pending;
     }
     mapCacheEvent("miss");
+    let publishInterim!: (data: Buffer) => void;
+    const interim = new Promise<Buffer>((resolve) => {
+      publishInterim = resolve;
+    });
     const generation = Promise.resolve()
-      .then(generate)
+      .then(() => generate(publishInterim))
       .then((data) => {
         // A baseline mutation may have overlapped generation. Its callers retry,
         // and the obsolete result must never become a reusable cache entry.
@@ -61,12 +65,12 @@ export class MapOutputCache {
           mapCacheSize(this.bytes, this.entries.size);
         }
         return data;
-      });
-    this.pending.set(key, generation);
-    try {
-      return await generation;
-    } finally {
-      this.pending.delete(key);
-    }
+      })
+      .finally(() => this.pending.delete(key));
+    // Share an interim response until generation finishes. Only the final
+    // result enters the cache, even when every caller has already returned.
+    const response = Promise.race([generation, interim]);
+    this.pending.set(key, response);
+    return response;
   }
 }

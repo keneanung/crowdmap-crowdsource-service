@@ -900,8 +900,9 @@ test("generation uses the default 60-second provider deadline", async () => {
   expect(timeout).toHaveBeenCalledWith(60000);
 });
 
-test("service passes the configured deadline and a timeout retains retryable fallback", async () => {
+test("service passes the configured generation deadline and a timeout retains retryable fallback", async () => {
   jest.replaceProperty(config, "changelogTimeoutMs", 12345);
+  jest.replaceProperty(config, "changelogGenerationTimeoutMs", 23456);
   jest.replaceProperty(config, "changelogApiKey", "key");
   const timeout = jest
     .spyOn(AbortSignal, "timeout")
@@ -915,11 +916,44 @@ test("service passes the configured deadline and a timeout retains retryable fal
   const { service } = serviceFixture();
   const version = await service.getVersion(2);
   expect((await service.getChangelog(2, version)).source).toBe("deterministic");
-  expect(timeout).toHaveBeenCalledWith(12345);
+  expect(timeout).toHaveBeenCalledWith(23456);
   expect(
     (await generateNotes([fact], "key", "openrouter/free", 12345))
       .retryableFailure,
   ).toBe(true);
+});
+
+test("response timeout returns shared fallback while the same generation fills the cache", async () => {
+  jest.replaceProperty(config, "changelogTimeoutMs", 5);
+  jest.replaceProperty(config, "changelogGenerationTimeoutMs", 10000);
+  jest.replaceProperty(config, "changelogApiKey", "key");
+  let finish!: (response: Response) => void;
+  const pending = new Promise<Response>((resolve) => {
+    finish = resolve;
+  });
+  const fetch = jest.fn<typeof global.fetch>().mockReturnValue(pending);
+  global.fetch = fetch;
+  const { service, worker } = serviceFixture();
+  const version = await service.getVersion(2);
+  const request = () => service.getChangelog(2, version);
+  const [first, concurrent] = await Promise.all([request(), request()]);
+  expect(first.source).toBe("deterministic");
+  expect(concurrent).toEqual(first);
+  expect(await request()).toEqual(first);
+  expect(fetch.mock.calls[0][1]?.signal?.aborted).toBe(false);
+  expect(fetch).toHaveBeenCalledTimes(1);
+
+  finish(new Response(JSON.stringify({
+    choices: [{ finish_reason: "stop", message: { content: "Added three rooms." } }],
+  })));
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(await request()).toMatchObject({
+    source: "ai",
+    text: "Added three rooms.",
+    mapVersion: version,
+  });
+  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(worker).toHaveBeenCalledTimes(1);
 });
 
 test("configured deadline aborts a stalled provider body after headers arrive", async () => {
