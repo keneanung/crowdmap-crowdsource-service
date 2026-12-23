@@ -48,15 +48,24 @@ function exitPairs(changes: ReviewChange[]) {
   return pairs;
 }
 
-function snapshotUrl(timesSeen: number, ids: string[], reviewId?: string) {
-  const query = new URLSearchParams({ format: "binary", timesSeen: String(timesSeen) });
-  ids.forEach((id) => query.append("include", id));
+async function fetchSnapshot(
+  timesSeen: number,
+  ids: string[],
+  reviewId?: string,
+  expectedVersion?: string,
+): Promise<Snapshot> {
+  const format = "binary";
+  const query = new URLSearchParams({ format, timesSeen: String(timesSeen) });
   if (reviewId) query.set("reviewId", reviewId);
-  return "map?" + query;
-}
-
-async function fetchSnapshot(url: string, expectedVersion?: string): Promise<Snapshot> {
-  const response = await fetch(url);
+  const response = ids.length
+    ? await fetch("map", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ format, timesSeen, include: ids, reviewId }),
+      })
+    : await fetch("map?" + query);
+  if (response.status === 413)
+    throw new Error("This selection is too large to preview. Select fewer reports and try again.");
   if (!response.ok) throw new Error("Map request failed (HTTP " + response.status + ")");
   if (expectedVersion && response.headers.get("X-Map-Version") !== expectedVersion) {
     throw new Error("Pending reports or the baseline changed. Refresh the queue before previewing all reports.");
@@ -179,11 +188,10 @@ export async function show(ids: string[], changes: ReviewChange[], roomId?: numb
   comparisonElement.classList.remove("blinking");
   try {
     const result = await Promise.all([
-      fetchSnapshot(snapshotUrl(2147483647, [], reviewId)),
-      fetchSnapshot(
-        allReports ? snapshotUrl(0, [], reviewId) : ids.length > 0 ? snapshotUrl(0, ids, reviewId) : snapshotUrl(2147483647, [], reviewId),
-        allReports ? expectedVersion : undefined,
-      ),
+      fetchSnapshot(2147483647, [], reviewId),
+      allReports
+        ? fetchSnapshot(0, [], reviewId, expectedVersion)
+        : fetchSnapshot(ids.length > 0 ? 0 : 2147483647, ids, reviewId),
     ]);
     if (!reviewId && result[0].rawVersion && result[1].rawVersion && result[0].rawVersion !== result[1].rawVersion) {
       throw new Error("The baseline changed while loading the maps. Refresh the queue before previewing reports.");

@@ -56,6 +56,46 @@ test("the map endoint returns the baseline binary map when no changes and binary
     });
 });
 
+test("POST /map streams a binary map with a selection too large for a URL", async () => {
+  for (const roomNumber of [1, 2]) {
+    await request(app)
+      .post("/change")
+      .send({ type: "room-name", roomNumber, name: "Renamed", reporter: "Mapper" })
+      .expect(201);
+  }
+  const queue = await request(app).get("/change?timesSeen=0").expect(200);
+  const [selected] = queue.body as { changeId: string }[];
+  const version = await request(app)
+    .get("/map/version")
+    .query({ timesSeen: 0, include: [selected.changeId] })
+    .expect(200);
+  const expectedVersion = version.body as string;
+  expect(expectedVersion).not.toBe(queue.headers["x-map-version"]);
+  const include = [
+    selected.changeId,
+    ...Array.from({ length: 824 }, (_, index) =>
+      "01900000-0000-7000-8000-" + String(index).padStart(12, "0"),
+    ),
+  ];
+  await request(app)
+    .post("/map")
+    .send({ timesSeen: 0, format: "binary", include, expectedVersion })
+    .expect(200)
+    .expect("Content-Type", "application/octet-stream")
+    .expect("Content-Disposition", "attachment; filename=map")
+    .expect("X-Map-Version", expectedVersion);
+});
+
+test("POST /map reports an oversized selection as HTTP 413", async () => {
+  const include = Array.from({ length: 2700 }, (_, index) =>
+    "01900000-0000-7000-8000-" + String(index).padStart(12, "0"),
+  );
+  await request(app)
+    .post("/map")
+    .send({ timesSeen: 0, format: "binary", include })
+    .expect(413, { message: "Request body exceeds the size limit." });
+});
+
 test("the map endpoint returns the map version in the header", async () => {
   await request(app)
     .get("/map?timesSeen=0&format=json")

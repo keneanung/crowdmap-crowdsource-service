@@ -904,22 +904,38 @@ import * as model from "./review-model.js";
     }
   }
 
-  function downloadSelected() {
-    var query = new URLSearchParams({ format: "binary", timesSeen: "0" });
-    state.selected.forEach(function (changeId) {
-      query.append("include", changeId);
-    });
-    var download = document.createElement("a");
-    download.href = "map?" + query.toString();
-    download.download = "crowdmap-selected.map";
-    document.body.appendChild(download);
-    download.click();
-    download.remove();
+  async function downloadSelected() {
+    var ids = Array.from(state.selected);
+    if (!ids.length || state.stagedReview || actionsBusy()) return;
     showNotice(
-      "Downloading a binary map with " + state.selected.size + " selected change" +
-        (state.selected.size === 1 ? "." : "s."),
+      "Downloading a binary map with " + ids.length + " selected change" +
+        (ids.length === 1 ? "." : "s."),
       false,
     );
+    try {
+      var response = await fetch("map", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ format: "binary", timesSeen: 0, include: ids }),
+      });
+      if (response.status === 413)
+        throw new Error("This selection is too large to download. Select fewer reports and try again.");
+      if (!response.ok)
+        throw new Error("Map download failed (HTTP " + response.status + ")");
+      var url = URL.createObjectURL(await response.blob());
+      var download = document.createElement("a");
+      download.href = url;
+      download.download = "crowdmap-selected.map";
+      document.body.appendChild(download);
+      try {
+        download.click();
+      } finally {
+        download.remove();
+        window.setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+      }
+    } catch (error) {
+      showNotice(error.message, true);
+    }
   }
 
   elements.search.addEventListener("input", function () {

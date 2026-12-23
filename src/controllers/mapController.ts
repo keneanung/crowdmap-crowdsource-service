@@ -1,7 +1,9 @@
 import { provide } from "@inversifyjs/binding-decorators";
 import {
+  Body,
   Controller,
   Get,
+  Post,
   Produces,
   Query,
   Request,
@@ -21,6 +23,16 @@ import {
 } from "../projects/projectContext.js";
 import { serializeLuaChangelog } from "../services/luaChangelog.js";
 import { MapService } from "../services/mapService.js";
+
+interface MapDownloadSelection {
+  timesSeen: number;
+  format: "binary" | "json";
+  include?: string[];
+  exclude?: string[];
+  reviewId?: string;
+  reporter?: string;
+  expectedVersion?: string;
+}
 
 @Route("map")
 @Tags("map")
@@ -115,6 +127,26 @@ export class MapController extends Controller {
         });
     });
     return s;
+  }
+
+  /** Download a map using a selection sent in the request body. */
+  @Post("/")
+  @Produces("application/octet-stream")
+  @Response(409, "The requested map version is no longer current")
+  public async downloadMap(
+    @Request() request: ProjectRequest,
+    @Body() selection: MapDownloadSelection,
+  ): Promise<Readable> {
+    return this.getMap(
+      request,
+      selection.timesSeen,
+      selection.format,
+      selection.include,
+      selection.exclude,
+      selection.reviewId,
+      selection.reporter,
+      selection.expectedVersion,
+    );
   }
 
   /** Describe the requested service map's net differences from its baseline. */

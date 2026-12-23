@@ -282,6 +282,18 @@ app.use(function errorHandler(
       message: err.message,
     });
   }
+  if (
+    err instanceof Error &&
+    "type" in err &&
+    err.type === "entity.too.large" &&
+    "status" in err &&
+    err.status === 413
+  ) {
+    log("warn", "request_body_too_large", logFields);
+    return res.status(413).json({
+      message: "Request body exceeds the size limit.",
+    });
+  }
   if (err instanceof Error) {
     log("error", "unhandled_request_error", { ...logFields, error: err });
     return res.status(500).json({

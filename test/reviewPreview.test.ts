@@ -110,6 +110,16 @@ async function review(
           ),
       }),
     );
+  const downloadAnchor = {
+    href: "",
+    download: "",
+    click: jest.fn(),
+    remove: jest.fn(),
+  };
+  const appendToBody = jest.fn<(anchor: typeof downloadAnchor) => void>();
+  const createObjectURL = jest.fn<(blob: Blob) => string>().mockReturnValue("blob:map");
+  const revokeObjectURL = jest.fn<(url: string) => void>();
+  const setTimeout = jest.fn<(callback: () => void, delay: number) => number>();
   runInNewContext(
     source.replace(/^import .*;\n/u, "").replace("void loadChanges();", ""),
     {
@@ -117,7 +127,8 @@ async function review(
       document: {
         querySelector: element,
         querySelectorAll: () => [],
-        createElement: () => new Element(),
+        body: { appendChild: appendToBody },
+        createElement: (tag: string) => tag === "a" ? downloadAnchor : new Element(),
         createTextNode: (text: string) =>
           Object.assign(new Element(), { textContent: text }),
       },
@@ -132,13 +143,17 @@ async function review(
           windowListeners.set(name, listener);
         },
         clearTimeout: jest.fn(),
-        setTimeout: jest.fn(),
+        setTimeout,
       },
+      URL: { createObjectURL, revokeObjectURL },
       fetch,
     },
   );
   await element("#refresh").click();
-  return { element, show, focus, fetch };
+  return {
+    element, show, focus, fetch, downloadAnchor, appendToBody,
+    createObjectURL, revokeObjectURL, setTimeout,
+  };
 }
 
 function card(element: (selector: string) => Element, id: string) {
@@ -187,6 +202,68 @@ test("checkboxes do not reload maps; explicit subset and all previews control in
   expect(show.mock.calls[2][1]).toEqual(reports);
   expect(show.mock.calls[2][4]).toBe(true);
   expect(element("#selected-count").textContent).toBe("1");
+});
+
+test("selected map download sends large selections in the request body", async () => {
+  const reportList = Array.from({ length: 825 }, (_, index) => ({
+    ...reports[0],
+    changeId: "report-" + String(index),
+    roomNumber: index + 1,
+  }));
+  const { element, fetch } = await review(reportList);
+  for (const checkbox of element("#change-list").querySelectorAll(".change-select")) {
+    checkbox.checked = true;
+    await checkbox.click();
+  }
+
+  fetch.mockResolvedValueOnce({ ok: false, status: 413 });
+  await element("#download-selected").click();
+  const [url, options] = fetch.mock.lastCall ?? [];
+  expect(url).toBe("map");
+  expect(options).toMatchObject({ method: "POST" });
+  expect(JSON.parse(options?.body ?? "{}")).toEqual({
+    format: "binary",
+    timesSeen: 0,
+    include: reportList.map((report) => report.changeId),
+  });
+  expect(element("#notice").textContent).toContain("Select fewer reports");
+});
+
+test("successful map downloads use the returned binary and clean up the object URL", async () => {
+  const {
+    element, fetch, downloadAnchor, appendToBody, createObjectURL,
+    revokeObjectURL, setTimeout,
+  } = await review();
+  const checkbox = card(element, "a").children[0];
+  checkbox.checked = true;
+  await checkbox.click();
+  const bytes = Uint8Array.of(0, 128, 255);
+  fetch.mockResolvedValueOnce(
+    new Response(bytes, { headers: { "Content-Type": "application/octet-stream" } }),
+  );
+  await element("#download-selected").click();
+
+  expect(createObjectURL).toHaveBeenCalledTimes(1);
+  const [[blob]] = createObjectURL.mock.calls;
+  expect(new Uint8Array(await blob.arrayBuffer())).toEqual(bytes);
+  expect(downloadAnchor).toMatchObject({
+    href: "blob:map",
+    download: "crowdmap-selected.map",
+  });
+  expect(appendToBody).toHaveBeenCalledWith(downloadAnchor);
+  expect(downloadAnchor.click).toHaveBeenCalledTimes(1);
+  expect(downloadAnchor.remove).toHaveBeenCalledTimes(1);
+  expect(appendToBody.mock.invocationCallOrder[0]).toBeLessThan(
+    downloadAnchor.click.mock.invocationCallOrder[0],
+  );
+  expect(downloadAnchor.click.mock.invocationCallOrder[0]).toBeLessThan(
+    downloadAnchor.remove.mock.invocationCallOrder[0],
+  );
+  expect(revokeObjectURL).not.toHaveBeenCalled();
+  const cleanup = setTimeout.mock.calls.find(([, delay]) => delay === 60000);
+  expect(cleanup).toBeDefined();
+  cleanup?.[0]();
+  expect(revokeObjectURL).toHaveBeenCalledWith("blob:map");
 });
 
 test("focusing a staged report retains the reviewed selection and apply eligibility", async () => {
