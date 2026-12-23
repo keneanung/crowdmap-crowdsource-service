@@ -242,7 +242,7 @@ test("a failed refresh after Apply leaves no stale reports available for selecti
   const { element, fetch } = await review();
   element("#api-key").value = "admin-key";
   await element("#stage-upstream").click();
-  fetch.mockResolvedValueOnce({ ok: true, json: async () => ({}) });
+  fetch.mockResolvedValueOnce({ ok: true, json: () => Promise.resolve({}) });
   fetch.mockRejectedValueOnce(new Error("Queue request failed"));
   await element("#apply-update").click();
 
