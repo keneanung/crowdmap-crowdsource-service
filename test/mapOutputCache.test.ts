@@ -111,3 +111,28 @@ test("fallback expiry allows recovery while concurrent requests still share gene
     jest.restoreAllMocks();
   }
 });
+
+test("a failed background generation releases its interim response for retry", async () => {
+  const cache = new MapOutputCache(100, 2);
+  const fallback = Buffer.from("interim");
+  let fail!: (error: Error) => void;
+  const pending = new Promise<Buffer>((_resolve, reject) => {
+    fail = reject;
+  });
+  const generate = jest.fn((publishInterim?: (data: Buffer) => void) => {
+    publishInterim?.(fallback);
+    return pending;
+  });
+
+  await expect(cache.get("notes", generate, current)).resolves.toEqual(fallback);
+  await expect(cache.get("notes", generate, current)).resolves.toEqual(fallback);
+  expect(generate).toHaveBeenCalledTimes(1);
+  fail(new Error("Background generation failed"));
+  await new Promise<void>((resolve) => setImmediate(resolve));
+
+  const retry = jest.fn(() => Promise.resolve(Buffer.from("generated")));
+  await expect(cache.get("notes", retry, current)).resolves.toEqual(
+    Buffer.from("generated"),
+  );
+  expect(retry).toHaveBeenCalledTimes(1);
+});

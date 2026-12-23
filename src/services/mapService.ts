@@ -536,6 +536,7 @@ export class MapService {
           config.changelogInputFormat,
           config.changelogMaxTokens,
           config.changelogTimeoutMs,
+          config.changelogGenerationTimeoutMs,
           config.changelogReasoningEnabled,
           config.changelogPrompt,
           project.game,
@@ -544,7 +545,7 @@ export class MapService {
           "en",
           config.changelogEnabled || Boolean(config.changelogApiKey),
         ]),
-        async () => {
+        async (publishInterim) => {
           const result =
             snapshot.changes.length === 0
               ? { overview: [] }
@@ -554,26 +555,42 @@ export class MapService {
                   operation: "changelog",
                 });
           if (!result.overview) throw new Error("Missing changelog overview");
-          return Buffer.from(
-            JSON.stringify(
-              await generateNotes(
-                result.overview,
-                config.changelogApiKey,
-                config.changelogModel,
-                config.changelogTimeoutMs,
-                { game: project.game, mapName: project.name },
-                config.changelogReasoningEnabled,
-                config.changelogPrompt,
-                {
-                  baseUrl: config.changelogBaseUrl,
-                  enabled:
-                    config.changelogEnabled || Boolean(config.changelogApiKey),
-                  inputFormat: config.changelogInputFormat,
-                  maxTokens: config.changelogMaxTokens,
-                },
-              ),
-            ),
+          const responseTimeout = config.changelogTimeoutMs;
+          const generationTimeout = publishInterim
+            ? config.changelogGenerationTimeoutMs
+            : responseTimeout;
+          const generated = await generateNotes(
+            result.overview,
+            config.changelogApiKey,
+            config.changelogModel,
+            generationTimeout,
+            { game: project.game, mapName: project.name },
+            config.changelogReasoningEnabled,
+            config.changelogPrompt,
+            {
+              baseUrl: config.changelogBaseUrl,
+              enabled:
+                config.changelogEnabled || Boolean(config.changelogApiKey),
+              inputFormat: config.changelogInputFormat,
+              maxTokens: config.changelogMaxTokens,
+              interim:
+                publishInterim && responseTimeout < generationTimeout
+                  ? {
+                      timeoutMs: responseTimeout,
+                      publish: (notes) => {
+                        const interim: GeneratedNotes = {
+                          notes,
+                          retryableFailure: false,
+                        };
+                        publishInterim(
+                          Buffer.from(JSON.stringify(interim)),
+                        );
+                      },
+                    }
+                  : undefined,
+            },
           );
+          return Buffer.from(JSON.stringify(generated));
         },
         () => revision === runtime.baselineUpdateRevision,
         (data) =>

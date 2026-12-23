@@ -27,6 +27,7 @@ export interface ServiceConfig {
   changelogMaxTokens: number;
   changelogInputFormat: "structured" | "editorial";
   changelogTimeoutMs: number;
+  changelogGenerationTimeoutMs: number;
   changelogReasoningEnabled?: boolean;
   changelogPrompt?: string;
   mapCacheMaxBytes: number;
@@ -274,6 +275,11 @@ export const loadConfig = (
     throw new Error(
       `${endpointPath}.baseUrl must be an HTTP(S) URL without credentials, query or fragment`,
     );
+  const changelogTimeoutMs = numberWithDefault(
+    `${endpointPath}.timeoutMs`,
+    endpoint.timeoutMs,
+    60000,
+  );
   const config: ServiceConfig = {
     changelogBaseUrl: baseUrl.replace(/\/+$/u, ""),
     changelogEnabled:
@@ -294,10 +300,11 @@ export const loadConfig = (
       "platform.changelog.prompt",
       changelog.prompt,
     ),
-    changelogTimeoutMs: numberWithDefault(
-      `${endpointPath}.timeoutMs`,
-      endpoint.timeoutMs,
-      60000,
+    changelogTimeoutMs,
+    changelogGenerationTimeoutMs: numberWithDefault(
+      `${endpointPath}.generationTimeoutMs`,
+      endpoint.generationTimeoutMs,
+      Math.max(changelogTimeoutMs, 300000),
     ),
     mapCacheMaxBytes: numberWithDefault(
       "platform.mapCache.maxBytes",
@@ -405,6 +412,14 @@ export const validateConfig = (values: ServiceConfig): void => {
   )
     throw new Error(
       "platform.changelog.openrouter.timeoutMs / platform.changelog.api.timeoutMs must be an integer between 1 and 2147483647",
+    );
+  if (
+    !Number.isInteger(values.changelogGenerationTimeoutMs) ||
+    values.changelogGenerationTimeoutMs < values.changelogTimeoutMs ||
+    values.changelogGenerationTimeoutMs > 2147483647
+  )
+    throw new Error(
+      "platform.changelog generationTimeoutMs must be an integer between timeoutMs and 2147483647",
     );
   if (
     !Number.isInteger(values.changelogMaxTokens) ||

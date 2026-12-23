@@ -475,6 +475,7 @@ platform:
       baseUrl: http://changelog-model:8080/v1
       model: qwen4q3 # Must match the model alias on your server.
       timeoutMs: 90000
+      generationTimeoutMs: 300000
       maxTokens: 768
       # apiKey: "<deployment secret>" # Optional for authenticated endpoints.
 ```
@@ -487,8 +488,24 @@ deterministic notes. To use OpenRouter with the same configuration, set
 `baseUrl: https://openrouter.ai/api/v1` and supply its key and model. Use either
 `api` or the legacy `openrouter` section, never both. The legacy section retains
 its key-based enablement and defaults. Both sections accept `baseUrl`, `apiKey`,
-`model`, `timeoutMs`, `maxTokens` (default 4096), and optional `reasoningEnabled`.
-The latter sends OpenRouter's `reasoning.enabled` extension; omit it for servers
+`model`, `maxTokens` (default 4096), and the deadline and reasoning settings below.
+
+- `timeoutMs` is how long the service waits for AI notes before returning
+  deterministic notes. It defaults to 60 seconds and starts with the provider
+  request, after the map diff is prepared.
+- `generationTimeoutMs` bounds the complete provider request, including reading
+  the response body. It defaults to five minutes or `timeoutMs`, whichever is
+  greater. With caching enabled, generation can continue after the deterministic
+  response. If it succeeds, subsequent requests for the same map version and
+  selection can use the validated notes from the cache.
+
+Both deadlines are integer milliseconds from 1 to 2147483647, and
+`generationTimeoutMs` must be at least `timeoutMs`. Equal deadlines stop
+generation at the response deadline. With the generated-output cache disabled,
+`timeoutMs` also bounds the provider request.
+
+The optional `reasoningEnabled` setting sends OpenRouter's
+`reasoning.enabled` extension. Omit it for servers
 that do not support it. Configure reasoning off in the local model server when
 using the benchmarked Qwen setup. This change does not deploy a model server.
 
@@ -520,14 +537,8 @@ sent, account settings to check, and suggested disclosure wording. Never commit
 the deployment key.
 
 The service produces deterministic prose when AI is disabled or when provider
-errors, refusal, truncation, or invalid output occur. Requests default to a
-60-second timeout covering the complete provider request, including reading its
-response. Configure
-`platform.changelog.openrouter.timeoutMs` with an integer from 1 to 2147483647
-milliseconds and restart the service to apply changes. Optional
-`platform.changelog.openrouter.reasoningEnabled` controls reasoning for models
-that support it; omit the setting to preserve the provider default. Disabling
-optional reasoning can reduce latency and leave more tokens for the changelog.
+errors, refusal, truncation, or invalid output occur. Disabling optional
+reasoning can reduce latency and leave more tokens for the changelog.
 Models with mandatory reasoning may reject an explicit disabled setting. There are no automatic
 retries, a 48,000-byte overview limit, and bounded output. Oversized overviews use
 complete deterministic notes instead of dropping areas. Map downloads do not

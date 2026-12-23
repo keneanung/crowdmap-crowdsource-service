@@ -45,6 +45,7 @@ export interface GenerationOptions {
   enabled?: boolean;
   inputFormat?: "structured" | "editorial";
   maxTokens?: number;
+  interim?: { timeoutMs: number; publish: (notes: ChangelogNotes) => void };
 }
 
 export const EDITORIAL_CHANGELOG_PROMPT =
@@ -84,6 +85,16 @@ export async function generateNotes(
   let httpStatus: number | undefined;
   let finishReason: string | undefined;
   const signal = AbortSignal.timeout(timeoutMs);
+  const interim = options.interim;
+  const responseTimer =
+    interim &&
+    setTimeout(() => {
+      log("info", "changelog_response_timeout", {
+        model,
+        durationMs: Date.now() - started,
+      });
+      interim.publish(fallback);
+    }, interim.timeoutMs);
   try {
     const response = await fetch(
       `${(options.baseUrl ?? "https://openrouter.ai/api/v1").replace(/\/+$/u, "")}/chat/completions`,
@@ -203,5 +214,7 @@ export async function generateNotes(
       model,
     });
     return { notes: fallback, retryableFailure: true };
+  } finally {
+    clearTimeout(responseTimer);
   }
 }
