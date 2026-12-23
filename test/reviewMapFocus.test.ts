@@ -140,7 +140,7 @@ async function preview(
   };
   let requestIndex = 0;
   const fetch = jest
-    .fn<(_url: string) => Promise<unknown>>()
+    .fn<(_url: string, options?: RequestInit) => Promise<unknown>>()
     .mockImplementation(() => {
       const index = requestIndex++;
       return Promise.resolve({
@@ -311,13 +311,17 @@ test("all-report previews use a bounded URL even with thousands of pending repor
   expect(fetch.mock.calls[1][0]).toBe("map?format=binary&timesSeen=0");
 });
 
-test("subset previews retain explicit includes and empty selections load only the baseline", async () => {
-  const subset = await preview([existing], [existing], 1, {
-    ids: ["selected"],
-  });
-  expect(subset.fetch.mock.calls[1][0]).toBe(
-    "map?format=binary&timesSeen=0&include=selected",
-  );
+test("large subset previews send the exact selection in a body and empty selections load only the baseline", async () => {
+  const ids = Array.from({ length: 825 }, (_, index) => "report-" + String(index));
+  const subset = await preview([existing], [existing], 1, { ids });
+  expect(subset.fetch.mock.calls[1]).toEqual([
+    "map",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ format: "binary", timesSeen: 0, include: ids }),
+    },
+  ]);
   const empty = await preview([existing], [existing], 1, { ids: [] });
   expect(empty.fetch.mock.calls[1][0]).toBe(
     "map?format=binary&timesSeen=2147483647",
