@@ -83,10 +83,16 @@ import * as model from "./review-model.js";
     return Array.from(state.selected).sort().join(",");
   }
 
-  function updateActions() {
+  function actionsBusy() {
+    return Boolean(state.busyAction) || state.loadingChanges || state.previewing;
+  }
+
+  function updateActionButtons() {
     var count = state.selected.size;
     var hasApiKey = elements.apiKey.value.trim().length > 0;
-    var busy = Boolean(state.busyAction) || state.loadingChanges || state.previewing;
+    var busy = actionsBusy();
+    var selectionMatchesPreview =
+      state.stagedReview && state.previewedSelectionKey === selectionKey();
     elements.selectedCount.textContent = String(count);
     elements.refresh.disabled = busy;
     elements.refresh.title = state.busyAction
@@ -121,7 +127,7 @@ import * as model from "./review-model.js";
     elements.apply.disabled =
       busy ||
       !state.stagedReview ||
-      state.previewedSelectionKey !== selectionKey() ||
+      !selectionMatchesPreview ||
       !model.canApply(state.rawVersion, elements.apiKey.value);
 
     elements.deleteSelected.title = busy
@@ -148,7 +154,7 @@ import * as model from "./review-model.js";
         ? "Enter the map administrator API key first."
         : !state.stagedReview
           ? "Load an upstream update first."
-          : state.previewedSelectionKey !== selectionKey()
+          : !selectionMatchesPreview
             ? "Preview the reviewed result after changing the selection."
             : "Apply the staged upstream map with the selected changes.";
     elements.downloadSelected.title = busy
@@ -165,21 +171,32 @@ import * as model from "./review-model.js";
       ? "An administrator action is currently running."
       : !hasApiKey
         ? "Enter the map administrator API key to enable administrative actions."
-        : state.stagedReview && state.previewedSelectionKey !== selectionKey()
+        : state.stagedReview && !selectionMatchesPreview
           ? "The selection changed. Preview the reviewed result before applying it."
           : state.stagedReview
             ? "The preview matches the current selection. Apply it when the reviewed result is correct."
             : count === 0
               ? "Select reports to preview or delete, or load an upstream update to begin baseline review."
               : "Preview or delete the selected changes, or load an upstream update to begin baseline review.";
+  }
+
+  function updateActions() {
+    updateActionButtons();
+    var busy = actionsBusy();
+    var resolvedIds = new Set(
+      state.stagedReview
+        ? state.changes.filter(function (change) {
+            return change.upstreamResolved;
+          }).map(function (change) {
+            return change.changeId;
+          })
+        : [],
+    );
     elements.changeList.querySelectorAll(".change-preview").forEach(function (control) {
       control.disabled = busy;
     });
     elements.changeList.querySelectorAll(".change-select").forEach(function (control) {
-      var change = state.changes.find(function (item) {
-        return item.changeId === control.dataset.changeId;
-      });
-      control.disabled = busy || Boolean(state.stagedReview && change && change.upstreamResolved);
+      control.disabled = busy || resolvedIds.has(control.dataset.changeId);
     });
   }
 
@@ -198,6 +215,14 @@ import * as model from "./review-model.js";
       elements.reportFocus.add(new Option("Room " + roomNumber + " · " + types.join(", "), String(roomNumber)));
     });
     elements.reportFocus.disabled = rooms.size === 0;
+  }
+
+  function updateStagedSelection(checkbox, badge) {
+    checkbox.title = checkbox.checked
+      ? "Selected to keep in addition to the staged upstream map."
+      : "Not selected; this report will be discarded when the update is applied.";
+    badge.textContent = checkbox.checked ? "Selected to keep" : "Will be discarded";
+    badge.className = checkbox.checked ? "badge badge-success" : "badge badge-danger";
   }
 
   function renderList() {
@@ -263,16 +288,11 @@ import * as model from "./review-model.js";
             checkbox.dataset.changeId = change.changeId;
             checkbox.checked = state.selected.has(change.changeId);
             checkbox.disabled = Boolean(
-              state.busyAction ||
-              state.loadingChanges ||
+              actionsBusy() ||
               (state.stagedReview && change.upstreamResolved),
             );
             checkbox.title = state.stagedReview
-              ? change.upstreamResolved
-                ? "Already present in the staged upstream map; no additional selection is needed."
-                : checkbox.checked
-                  ? "Selected to keep in addition to the staged upstream map."
-                  : "Not selected; this report will be discarded when the update is applied."
+              ? "Already present in the staged upstream map; no additional selection is needed."
               : "Select this report for preview or deletion.";
             checkbox.setAttribute(
               "aria-label",
@@ -291,9 +311,12 @@ import * as model from "./review-model.js";
               event.stopPropagation();
               if (checkbox.checked) state.selected.add(change.changeId);
               else state.selected.delete(change.changeId);
-              updateActions();
-              updateReportFocus();
-              renderList();
+              updateActionButtons();
+              if (selectionBadge) {
+                updateStagedSelection(checkbox, selectionBadge);
+                updateReportFocus();
+              }
+              if (state.filter === "selected") renderList();
             });
 
             var content = document.createElement("div");
@@ -324,21 +347,16 @@ import * as model from "./review-model.js";
                   "badge-danger",
                 ),
               );
+            var selectionBadge;
             if (change.upstreamResolved)
               badges.appendChild(
                 makeBadge("Already upstream", "badge-success"),
               );
-            else if (state.stagedReview)
-              badges.appendChild(
-                makeBadge(
-                  state.selected.has(change.changeId)
-                    ? "Selected to keep"
-                    : "Will be discarded",
-                  state.selected.has(change.changeId)
-                    ? "badge-success"
-                    : "badge-danger",
-                ),
-              );
+            else if (state.stagedReview) {
+              selectionBadge = makeBadge("");
+              updateStagedSelection(checkbox, selectionBadge);
+              badges.appendChild(selectionBadge);
+            }
             badges.appendChild(
               makeBadge(change.changeId.slice(-8), "badge-id"),
             );
@@ -393,9 +411,7 @@ import * as model from "./review-model.js";
             var previewButton = document.createElement("button");
             previewButton.type = "button";
             previewButton.className = "change-preview";
-            previewButton.disabled = Boolean(
-              state.busyAction || state.loadingChanges,
-            );
+            previewButton.disabled = actionsBusy();
             previewButton.setAttribute(
               "aria-label",
               (typeof change.roomNumber === "number" ? "Focus " : "Inspect ") +
@@ -405,14 +421,16 @@ import * as model from "./review-model.js";
             );
             previewButton.appendChild(content);
             previewButton.addEventListener("click", function () {
+              var activeCard = elements.changeList.querySelector(".change-card.active");
+              if (activeCard) activeCard.classList.remove("active");
               state.activeId = change.changeId;
+              card.classList.add("active");
               if (typeof change.roomNumber === "number") {
                 if (focusRoom(change.roomNumber) === false)
                   inspectReport(change);
               } else {
                 inspectReport(change);
               }
-              renderList();
             });
             card.append(checkbox, previewButton);
             if (relationshipDetailsElement)
@@ -824,6 +842,11 @@ import * as model from "./review-model.js";
         false,
       );
       state.stagedReview = null;
+      state.changes = [];
+      state.selected.clear();
+      state.activeId = null;
+      renderList();
+      updateReportFocus();
       await loadChanges();
     } catch (error) {
       showNotice(error.message, true);
@@ -940,10 +963,9 @@ import * as model from "./review-model.js";
         state.changes.filter(function (change) { return Boolean(change.upstreamConflict); }).length,
       );
       elements.baselineVersion.textContent = state.stagedReview.upstreamVersion;
-      await showStagedSelection();
       renderList();
       updateReportFocus();
-      updateActions();
+      await showStagedSelection();
       showNotice(
         "Upstream " + state.stagedReview.upstreamVersion +
           " staged. Select reports to keep, then preview the reviewed result.",
