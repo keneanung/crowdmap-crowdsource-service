@@ -28,9 +28,13 @@ class Element {
     this.children = children;
   }
   setAttribute = jest.fn();
+  querySelector(selector: string): Element | undefined {
+    return this.querySelectorAll(selector)[0];
+  }
   querySelectorAll(selector: string): Element[] {
+    const classes = selector.slice(1).split(".");
     return this.children.flatMap((child) => [
-      ...(child.className.split(" ").includes(selector.slice(1))
+      ...(classes.every((name) => child.className.split(" ").includes(name))
         ? [child]
         : []),
       ...child.querySelectorAll(selector),
@@ -154,7 +158,9 @@ test("initial preview includes all reports and clicking reports only focuses the
   expect(show.mock.calls[0][4]).toBe(true);
   expect(show.mock.calls[0][5]).toBe("v1");
   expect(element("#preview-title").textContent).toBe("All pending reports");
-  await card(element, "b").children[1].click();
+  const secondCard = card(element, "b");
+  await secondCard.children[1].click();
+  expect(card(element, "b")).toBe(secondCard);
   await card(element, "a").children[1].click();
   expect(focus.mock.calls).toEqual([[2], [1]]);
   expect(show).toHaveBeenCalledTimes(1);
@@ -165,8 +171,11 @@ test("initial preview includes all reports and clicking reports only focuses the
 test("checkboxes do not reload maps; explicit subset and all previews control included reports", async () => {
   const { element, show } = await review();
   const checkbox = card(element, "a").children[0];
+  const focusOptions = element("#report-focus").children;
   checkbox.checked = true;
   await checkbox.click();
+  expect(card(element, "a").children[0]).toBe(checkbox);
+  expect(element("#report-focus").children).toBe(focusOptions);
   expect(show).toHaveBeenCalledTimes(1);
   await element("#show-selected").click();
   expect(show.mock.calls[1][0]).toEqual(["a"]);
@@ -185,9 +194,15 @@ test("focusing a staged report retains the reviewed selection and apply eligibil
   element("#api-key").value = "admin-key";
   await element("#stage-upstream").click();
   expect(element("#show-all").disabled).toBe(true);
-  const checkbox = card(element, "a").children[0];
+  const selectedCard = card(element, "a");
+  const checkbox = selectedCard.children[0];
+  const badge = selectedCard.children[1].children[0].children[2].children.find(
+    (item) => item.textContent === "Will be discarded",
+  );
   checkbox.checked = true;
   await checkbox.click();
+  expect(card(element, "a")).toBe(selectedCard);
+  expect(badge?.textContent).toBe("Selected to keep");
   expect(element("#apply-update").disabled).toBe(true);
   await element("#show-selected").click();
   expect(show.mock.calls[2][0]).toEqual(["a"]);
@@ -196,6 +211,45 @@ test("focusing a staged report retains the reviewed selection and apply eligibil
   await card(element, "b").children[1].click();
   expect(show).toHaveBeenCalledTimes(3);
   expect(element("#apply-update").disabled).toBe(false);
+});
+
+test("staged selections stay consistent when the initial map preview fails", async () => {
+  const { element, show } = await review();
+  element("#api-key").value = "admin-key";
+  const firstCheckbox = card(element, "a").children[0];
+  firstCheckbox.checked = true;
+  await firstCheckbox.click();
+  show.mockRejectedValueOnce(new Error("Map request failed"));
+  await element("#stage-upstream").click();
+
+  expect(element("#notice").textContent).toBe("Map request failed");
+  expect(card(element, "a").children[0].checked).toBe(false);
+  expect(element("#report-focus").disabled).toBe(true);
+
+  const secondCard = card(element, "b");
+  secondCard.children[0].checked = true;
+  await secondCard.children[0].click();
+  expect(element("#selected-count").textContent).toBe("1");
+  expect(element("#report-focus").disabled).toBe(false);
+  expect(secondCard.children[1].children[0].children[2].children).toEqual(
+    expect.arrayContaining([expect.objectContaining({ textContent: "Selected to keep" })]),
+  );
+  await element("#show-selected").click();
+  expect(show.mock.lastCall?.[0]).toEqual(["b"]);
+});
+
+test("a failed refresh after Apply leaves no stale reports available for selection", async () => {
+  const { element, fetch } = await review();
+  element("#api-key").value = "admin-key";
+  await element("#stage-upstream").click();
+  fetch.mockResolvedValueOnce({ ok: true, json: async () => ({}) });
+  fetch.mockRejectedValueOnce(new Error("Queue request failed"));
+  await element("#apply-update").click();
+
+  expect(element("#notice").textContent).toBe("Queue request failed");
+  expect(element("#change-list").querySelectorAll(".change-select")).toHaveLength(0);
+  expect(element("#report-focus").disabled).toBe(true);
+  expect(element("#delete-selected").disabled).toBe(true);
 });
 
 test("absent-room reports and room jumps explain the current preview without fetching maps", async () => {
